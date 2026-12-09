@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0E1B2C">
+<meta name="robots" content="noindex">
+<title>متابعة البناء · متين</title>
+<style>
+  :root { --navy:#0E1B2C; --orange:#FF6A2B; --cement:#F4F5F7; --stone:#D5DCE5; --green:#2EC4A6; --yellow:#F5B700; --ink:#1F2A37; --muted:#6B7684; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Readex Pro", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: var(--cement); color: var(--ink); }
+  header { background: var(--navy); color:#fff; padding: 18px 16px 26px; }
+  header small { color: var(--stone); }
+  h1 { margin: 4px 0 0; font-size: 22px; }
+  main { max-width: 720px; margin: -16px auto 40px; padding: 0 12px; }
+  .card { background:#fff; border-radius: 16px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .card h2 { font-size: 16px; margin: 0 0 10px; }
+  .ring { display:flex; align-items:center; gap:16px; }
+  .ring b { font-size: 40px; color: var(--orange); }
+  .bar { height: 10px; background: var(--cement); border-radius: 6px; overflow: hidden; }
+  .bar i { display:block; height:100%; background: var(--orange); }
+  .stage { display:flex; align-items:center; gap:10px; padding: 7px 0; border-bottom: 1px solid var(--cement); }
+  .stage:last-child { border: 0; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .stage span { flex: 1; }
+  .row { display:flex; justify-content: space-between; padding: 5px 0; }
+  .due { background: #FFF1EA; border: 1px solid var(--orange); border-radius: 12px; padding: 12px; margin-top: 8px; }
+  .map { position: relative; width: 100%; }
+  .map img, .map svg { width: 100%; display: block; border-radius: 10px; }
+  .map svg { position: absolute; inset: 0; height: 100%; }
+  .legend { display:flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-left:4px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  input, textarea, select { width:100%; font: inherit; padding: 10px; border: 1px solid var(--stone); border-radius: 10px; margin-bottom: 8px; background:#fff; }
+  button { font: inherit; background: var(--orange); color:#fff; border:0; border-radius: 12px; padding: 12px; width:100%; font-weight: 700; cursor:pointer; }
+  button:disabled { opacity:.6; }
+  a { color: var(--orange); }
+  .err { text-align:center; padding: 60px 16px; }
+  footer { text-align:center; color: var(--muted); font-size: 12px; margin: 20px 0; }
+</style>
+</head>
+<body>
+<header><small id="office">متين</small><h1 id="title">متابعة البناء</h1><small id="updated"></small></header>
+<main id="app"><div class="card">جاري التحميل…</div></main>
+<footer>صفحة متابعة من تطبيق <b>متين</b></footer>
+<script>
+// Public endpoint and publishable (anon) key: they can only call the mt_* functions.
+const SERVER = 'https://zszpxqqcyqbrsiwkyryd.supabase.co';
+const KEY = 'sb_publishable_aNXuvdOHLw07-Lrvd4AYgA_fv_lQl5G';
+const token = new URLSearchParams(location.search).get('t') || location.hash.replace('#', '');
+
+async function rpc(name, args) {
+  const r = await fetch(`${SERVER}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: { apikey: KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.message || 'صار خطأ').replace(/^MT_\w+:\s*/, ''));
+  return j;
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (v, cur) => (cur === 'USD' ? '$' : '') + Math.round(v || 0).toLocaleString('en-US') + (cur === 'USD' ? '' : ' د.ع');
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString('ar-IQ', { year: 'numeric', month: 'long', day: 'numeric' }) : '');
+const color = (p) => (p >= 100 ? 'var(--green)' : p > 0 ? 'var(--yellow)' : 'var(--stone)');
+
+function mapCard(p) {
+  if (!p.map || !p.map.image) return '';
+  const prog = Object.fromEntries((p.stages || []).map((s) => [s.id, s.progress]));
+  const polys = (p.map.regions || []).map((r) => {
+    const pts = r.pts.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ');
+    const v = r.stage != null ? prog[r.stage] ?? 0 : 0;
+    const c = v >= 100 ? '#2EC4A6' : v > 0 ? '#F5B700' : '#D5DCE5';
+    return `<polygon points="${pts}" fill="${c}" fill-opacity=".45" stroke="${c}" stroke-width="4"><title>${esc(r.label)} ${v}%</title></polygon>`;
+  }).join('');
+  return `<div class="card"><h2>خارطة الإنجازات</h2>
+    <div class="map"><img src="data:image/jpeg;base64,${p.map.image}" alt="">
+    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none">${polys}</svg></div>
+    <div class="legend"><span><i style="background:var(--green)"></i>خلصت</span><span><i style="background:var(--yellow)"></i>بالشغل</span><span><i style="background:var(--stone)"></i>بعد ما بدت</span></div></div>`;
+}
+
+function render(d) {
+  const p = d.project || {};
+  const m = p.money || {};
+  const cur = p.currency;
+  document.getElementById('office').textContent = d.office?.name || 'متين';
+  document.getElementById('title').textContent = p.name || 'متابعة البناء';
+  document.getElementById('updated').textContent = d.updatedAt ? 'آخر تحديث: ' + day(d.updatedAt) : '';
+  document.title = (p.name || 'متابعة') + ' · متين';
+  const current = (p.stages || []).find((s) => s.progress < 100);
+  const phone = d.office?.phone;
+  document.getElementById('app').innerHTML = `
+    <div class="card ring"><b>${p.progress ?? 0}%</b><div style="flex:1">
+      <div>${current ? 'المرحلة الحالية: <b>' + esc(current.name) + '</b>' : 'كل المراحل خلصت ✅'}</div>
+      <div class="bar" style="margin-top:8px"><i style="width:${p.progress ?? 0}%"></i></div>
+      <div class="muted" style="margin-top:6px">${p.expectedEnd ? 'التسليم المتوقع: ' + day(p.expectedEnd) : ''}</div></div></div>
+    ${m.dueNow > 0 ? `<div class="card due"><b>دفعة مستحقة: ${fmt(m.dueNow, cur)}</b><div class="muted">حسب المراحل المنجزة وجدول الدفعات.</div></div>` : ''}
+    ${mapCard(p)}
+    <div class="card"><h2>المراحل</h2>${(p.stages || []).map((s) => `
+      <div class="stage"><i class="dot" style="background:${color(s.progress)}"></i><span>${esc(s.name)}</span>
+      <small class="muted">${s.progress >= 100 ? 'خلصت ✅' : s.progress > 0 ? 'بالشغل ' + s.progress + '%' : 'بعد ما بدت'}${s.due ? ' · دفعة ' + fmt(s.due, cur) : ''}</small></div>
+      ${s.progress > 0 && s.progress < 100 ? `<div class="bar" style="margin:-2px 22px 6px 0;height:6px"><i style="width:${s.progress}%;background:var(--yellow)"></i></div>` : ''}`).join('')}</div>
+    <div class="card"><h2>الحساب</h2>
+      ${m.total ? `<div class="row"><span>المبلغ الكلي</span><b>${fmt(m.total, cur)}</b></div>` : ''}
+      <div class="row"><span>المدفوع</span><b>${fmt(m.received, cur)}</b></div>
+      ${m.total ? `<div class="row"><span>الباقي</span><b style="color:var(--orange)">${fmt(Math.max(m.balance, 0), cur)}</b></div>` : ''}
+      ${m.nextStage ? `<div class="muted">الدفعة الجاية عند إنجاز ${esc(m.nextStage)}: ${fmt(m.nextAmount, cur)}</div>` : ''}
+      ${(p.changes || []).length ? '<h2 style="margin-top:12px">أعمال إضافية</h2>' + p.changes.map((c) => `<div class="row"><span>${esc(c.title)} <small class="muted">${esc(c.status)}</small></span><b>${fmt(c.amount, cur)}</b></div>`).join('') : ''}
+    </div>
+    <div class="card"><h2>راسل المكتب</h2>
+      <form id="f">
+        <select name="kind"><option value="message">رسالة أو سؤال</option><option value="warranty">طلب صيانة / ضمان بعد التسليم</option></select>
+        <input name="name" placeholder="اسمك" maxlength="80">
+        <input name="phone" placeholder="رقم هاتفك" inputmode="tel" maxlength="20" dir="ltr">
+        <textarea name="body" rows="4" placeholder="اكتب رسالتك" maxlength="2000" required></textarea>
+        <button>إرسال</button><div id="sent" class="muted" style="margin-top:8px"></div>
+      </form>
+      ${phone ? `<p class="muted">أو اتصل: <a href="tel:${esc(phone)}" dir="ltr">${esc(phone)}</a></p>` : ''}
+    </div>`;
+  document.getElementById('f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target), b = e.target.querySelector('button'), out = document.getElementById('sent');
+    b.disabled = true;
+    try {
+      await rpc('mt_follow_request', { p_follow: token, p: Object.fromEntries(f) });
+      out.textContent = 'وصلت رسالتك للمكتب ✅';
+      e.target.reset();
+    } catch (err) { out.textContent = err.message; }
+    b.disabled = false;
+  });
+}
+
+(async () => {
+  if (!token) { document.getElementById('app').innerHTML = '<div class="card err">الرابط ناقص.</div>'; return; }
+  try { render(await rpc('mt_follow', { p_follow: token })); }
+  catch (e) { document.getElementById('app').innerHTML = `<div class="card err">${esc(e.message)}</div>`; }
+})();
+</script>
+</body>
+</html>
